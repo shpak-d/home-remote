@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "home-remote-uinput-poc"
+version = "0.1.0"
+description = "Explicit local uinput experiments; no network service"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = ["evdev==2.0.0; sys_platform == 'linux'"]
+
+[project.scripts]
+home-remote-poc = "home_remote_poc.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

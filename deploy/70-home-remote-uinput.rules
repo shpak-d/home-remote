@@ -1,0 +1,3 @@
+# Requires systemd-udev >= 247 for final-assignment (:=).
+# Create the dedicated host group before installing this rule.
+SUBSYSTEM=="misc", KERNEL=="uinput", GROUP:="home-remote-uinput", MODE:="0660", OPTIONS+="static_node=uinput"

@@ -1,0 +1,7 @@
+# Explicit opt-in: -f compose.yaml -f compose.uinput.yaml
+services:
+  poc:
+    group_add:
+      - "${HOME_REMOTE_UINPUT_GID:?set the actual home-remote-uinput host GID}"
+    devices:
+      - "/dev/uinput:/dev/uinput:rw"
