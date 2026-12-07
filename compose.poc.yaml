@@ -1,0 +1,26 @@
+name: home-remote-uinput-poc
+
+services:
+  poc:
+    build:
+      context: .
+      dockerfile: Dockerfile.poc
+    image: home-remote-uinput-poc:local
+    user: "10001:10001"
+    network_mode: none
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    restart: "no"
+    pids_limit: 32
+    mem_limit: 128m
+    stop_grace_period: 10s
+    # No devices, ports, volumes or X11 environment in the dry-run definition.
+    command: ["--help"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"

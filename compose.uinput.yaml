@@ -1,4 +1,4 @@
-# Explicit opt-in: -f compose.yaml -f compose.uinput.yaml
+# Explicit opt-in: -f compose.poc.yaml -f compose.uinput.yaml
 services:
   poc:
     group_add:

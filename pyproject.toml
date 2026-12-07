@@ -3,15 +3,19 @@ requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "home-remote-uinput-poc"
+name = "home-remote"
 version = "0.1.0"
-description = "Explicit local uinput experiments; no network service"
+description = "Local Linux remote with persistent uinput devices"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
-dependencies = ["evdev==2.0.0; sys_platform == 'linux'"]
+dependencies = ["fastapi==0.165.2", "uvicorn==0.55.0", "websockets==17.4", "evdev==2.0.0; sys_platform == 'linux'"]
 
 [project.scripts]
 home-remote-poc = "home_remote_poc.cli:main"
+home-remote = "home_remote.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+home_remote = ["static/*"]

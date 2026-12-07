@@ -1,25 +1,42 @@
-name: home-remote-uinput-poc
-
+name: home-remote
 services:
-  poc:
+  home-remote:
     build:
       context: .
-    image: home-remote-uinput-poc:local
+    image: home-remote:0.1.0
+    container_name: home-remote
     user: "10001:10001"
-    network_mode: none
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    restart: unless-stopped
+    group_add:
+      - "${HOME_REMOTE_UINPUT_GID:?set the actual home-remote-uinput GID (986 on HP450G0)}"
+    devices:
+      - /dev/uinput:/dev/uinput:rw
+    ports:
+      - "${HOME_REMOTE_HOST:-192.168.0.156}:${HOME_REMOTE_PORT:-8096}:${HOME_REMOTE_PORT:-8096}/tcp"
+    environment:
+      HOME_REMOTE_HOST: "${HOME_REMOTE_HOST:-192.168.0.156}"
+      HOME_REMOTE_PORT: "${HOME_REMOTE_PORT:-8096}"
+      HOME_REMOTE_NETWORK: "${HOME_REMOTE_NETWORK:-192.168.0.0/24}"
+      HOME_REMOTE_DATABASE: /data/home-remote.sqlite3
+      HOME_REMOTE_BACKEND: uinput
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     read_only: true
-    restart: "no"
-    pids_limit: 32
-    mem_limit: 128m
-    stop_grace_period: 10s
-    # No devices, ports, volumes or X11 environment in the dry-run definition.
-    command: ["--help"]
+    pids_limit: 64
+    mem_limit: 256m
+    stop_grace_period: 12s
+    healthcheck:
+      test: [CMD, python, -m, home_remote, healthcheck]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     logging:
       driver: json-file
       options:
-        max-size: "1m"
+        max-size: 5m
         max-file: "2"
+volumes:
+  data:

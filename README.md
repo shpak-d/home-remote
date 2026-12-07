@@ -1,118 +1,117 @@
-# Home Remote — uinput PoC, етап 1
+# Home Remote v0.1.0
 
-Локальний CLI для перевірки двох віртуальних Linux-пристроїв **Home Remote Mouse**
-і **Home Remote Keyboard** із Docker-процесу UID **10001**. Архітектурний контекст —
-[RESEARCH.md](RESEARCH.md), репозиторій — [shpak-d/home-remote](https://github.com/shpak-d/home-remote).
+Локальний вебпульт для Linux через дві постійні uinput мишу/клавіатуру.
+Тачпад, фізична УКР/ENG клавіатура та мультимедіа у браузері телефона або iPad.
+Початкова адреса: **http://192.168.0.156:8096**.
 
-**Немає HTTP, WebSocket, авторизації, вебінтерфейсу, портів або мережевого API.**
-Default command показує help і завершується: не відкриває uinput і не надсилає подій.
-Реальні дії потребують одночасно `--backend uinput --execute` та явної CLI-команди.
+Стек: Python3.12, FastAPI/Uvicorn з одним worker, WebSocket, python-evdev, SQLite,
+HTML/CSS/VanillaJS. Усі UI-ресурси локальні. Node потрібний тільки для JS тестів.
 
-## Швидкий старт без uinput
+## Можливості
 
-Потрібен Python 3.12; evdev для dry-run і unit-тестів не встановлюється.
-Виконувати з кореня проєкту:
+- Tap/double tap, two-finger right tap, long press drag, окремі3кнопки миші,
+  рух і centroid-прокручування двома осями; Pointer Events/capture/cancel.
+- Fractional motion/scroll, 30/60Hz coalescing, sensitivity, scroll speed/invert,
+  optional velocity acceleration (за замовчуванням off), bounded queue/backpressure.
+- Фізичні клавіші, УКР/ENG підписи, утримання modifiers, F1–F12, navigation,
+  shortcuts та налаштовувана кнопка системного перемикання розкладки.
+- Volume/mute/play/next/previous/F11, arrows/Enter/Esc через той самий uinput.
+- Кілька підключених пристроїв без lease; ownership натискань, reject conflicts,
+  heartbeat1s, cleanup близько3s, без replay після reconnect.
+- Адміністратор із локальної CLI, scrypt, одноразовий PIN, remembered сесії,
+  негайне відкликання доступу, per-device налаштування, SQLite backup.
+- Темний український UI, safe-area, portrait/landscape, manifest і власні іконки.
 
-```bash
-PYTHONPATH=src python3.12 -m home_remote_poc --settle-seconds 0 --linger-seconds 0 move --dx 20 --dy -5
-PYTHONPATH=src python3.12 -m unittest discover -s tests -v
-```
+Вибір УКР/ENG змінює **тільки підписи**. Системна XKB розкладка Linux перемикається
+вручну користувачем; Unicode/clipboard injection і native phone keyboard не входять
+у v0.1.0. Жести й медіа залежать від обробки активною програмою Linux.
 
-У PowerShell:
+## Розгортання на HP450G0
 
-```powershell
-$env:PYTHONPATH = (Join-Path (Get-Location) 'src')
-$env:PYTHONDONTWRITEBYTECODE = '1'
-python -m unittest discover -s tests -v
-python -m home_remote_poc --settle-seconds 0 --linger-seconds 0 release-check --seconds 0
-```
-
-Dry-run друкує JSON frames з `EV_SYN/SYN_REPORT`, утримання та завершення.
-Він не імпортує evdev, не створює virtual devices і не відкриває `/dev/uinput`.
-`info` лише читає метадані процесу/`stat`/DAC-access, а не input events.
-
-## Docker dry-run
+Повна послідовність, backup, acceptance та rollback — [DEPLOYMENT.md](DEPLOYMENT.md).
+Після перевірки конфігурації Docker, порту8096 і ручного firewall:
 
 ```bash
-docker compose -f compose.yaml build
-docker compose -f compose.yaml run --rm -T poc
-docker compose -f compose.yaml run --rm -T poc move --dx 20 --dy -5
-docker compose -f compose.yaml run --rm -T poc release-check --seconds 0
-docker compose -f compose.yaml run --rm -T --entrypoint python poc -m unittest discover -s tests -v
+git fetch origin
+git switch codex/v0.1.0
+git pull --ff-only origin codex/v0.1.0
+test -e .env || cp .env.example .env
+# Звірте чинну .env: HOME_REMOTE_UINPUT_GID=986. Не перезаписуйте її.
+docker compose config --quiet
+docker compose build --pull home-remote
+docker compose run --rm --no-deps home-remote admin-create
+docker compose up -d --no-deps home-remote
+docker compose exec -T home-remote python -m home_remote healthcheck
 ```
 
-`compose.yaml` взагалі не передає input devices. Runtime network mode — `none`,
-root filesystem read-only, capabilities порожні, `no-new-privileges` увімкнено.
-Build потребує інтернету для базового образу/apt/PyPI; готовий PoC працює без мережі.
-evdev 2.0.0 зафіксований із source hash; Python base tag рухомий у межах 3.12,
-apt packages і build tool downloads не є повністю відтворюваним lockfile.
+Admin-create вводить нову парольну фразу інтерактивно, без стандартного пароля.
+Потім відкрийте адресу, увійдіть через «Я адміністратор», створіть PIN у параметрах
+для інших пристроїв. Cookie живе30днів. Не використовуйте справжній Linux-пароль.
 
-## Реальні тести на сервері
+Контейнер `home-remote`: UID10001, group_add фактичного GID986, тільки `/dev/uinput`,
+cap_drop ALL, no-new-privileges, readonly rootfs, persistent/data, memory256MB/PIDs64,
+restartunlessstopped. Немає X11, Docker socket, privileged, `/dev/input` чи home mounts.
+Код не змінює udev/firewall/інші Docker-проєкти. Перезавантаження зараз не потрібне.
 
-Спочатку [HOST_DIAGNOSTICS.md](HOST_DIAGNOSTICS.md), потім [HOST_TEST.md](HOST_TEST.md).
-Там наведено окремі ручні кроки створення групи `home-remote-uinput`, встановлення
-udev-правила, визначення GID та додавання `compose.uinput.yaml`.
-Жоден скрипт не змінює сервер автоматично.
+## Локальна розробка та dry-run
 
-Додатковий Compose-файл передає **лише `/dev/uinput:rw`**. Звичайні стандартні
-devices Docker (`null`, `random` тощо) залишаються; фізичні input devices,
-Xauthority, DISPLAY, DBus та X11 socket не передаються. evdev discovery `/dev/input`
-явно вимкнено для pinned версії; не потрібно монтувати весь каталог для обходу помилки.
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --require-hashes -r requirements-dev.txt
+PYTHONPATH=src python -m unittest discover -s tests -v
+node --test tests/frontend/*.test.js
+PYTHONPATH=src python tools/browser_test.py
+```
 
-Кожна команда — окремий process і пара нових virtual devices. Перед дією є
-1 s на hotplug (мінімум 0.5 s), після release — 0.25 s до destroy (мінімум 0.1 s).
-За потреби адміністратор може збільшити ці інтервали до 5 s. Команда `devices`
-дозволяє перевірити реєстрацію без input events. Між CLI-викликами стан не зберігається.
+Browser test: встановлений Chrome, headless, тимчасовий loopback8806 і DB,
+жодного uinput. Артефакти в ігнорованому `test-artifacts/`. Windows: Python із
+`.venv\Scripts\python.exe`, `$env:PYTHONPATH='src'`. Якщо Windows sandbox блокує
+socketpair asyncio, потрібний дозвіл на локальні loopback сокети.
 
-## Команди
+Для ручного dry-run сервісу (Linux/macOS shell):
 
-Global options ставляться **перед** назвою команди. У таблиці показано тільки
-частину після `python -m home_remote_poc` або після Compose service `poc`.
-За замовчуванням усі приклади dry-run.
+```bash
+mkdir -p local-data
+export HOME_REMOTE_BACKEND=dry-run HOME_REMOTE_DATABASE="$PWD/local-data/dev.sqlite3"
+export HOME_REMOTE_HOST=127.0.0.1 HOME_REMOTE_PORT=8806 HOME_REMOTE_NETWORK=127.0.0.0/8
+PYTHONPATH=src python -m home_remote admin-create
+PYTHONPATH=src python -m home_remote serve
+```
 
-| Команда | Дія |
-| --- | --- |
-| `info` | UID/GID/groups, CapEff/NoNewPrivs, наявність uinput; без device creation |
-| `list-keys` | Allowlist доступних фізичних keys/media |
-| `devices --seconds 10` | Створення пристроїв без input, до 30 s |
-| `move --dx 40 --dy -10` | Відносний рух, кожна вісь ±1000 |
-| `click left` / `click right` | Down/SYN/up/SYN; middle також доступний |
-| `scroll --y -1` / `scroll --x 1` | Вертикальні/горизонтальні signed wheel detents, ±10 |
-| `key KEY_A` | Фізична клавіша; результат залежить від Linux layout/locks |
-| `chord KEY_LEFTCTRL KEY_A` | 2–4 різні keys: modifiers, потім одна основна |
-| `media volume-up` | Також volume-down, mute, play-pause, next, previous |
-| `hold --keys KEY_LEFTSHIFT --buttons left --seconds 2` | Контрольоване утримання з нормальним release у finally |
-| `release-check --keys KEY_LEFTCTRL KEY_LEFTSHIFT --buttons left right middle --seconds 2` | Утримання, release_all двічі, перевірка порожнього власного state |
-| `crash-test --mode term --seconds 2` | SIGTERM, очікується cleanup і exit 143 |
-| `crash-test --mode kill --seconds 2` | Linux SIGKILL, cleanup Python не виконується; Docker exit зазвичай 137 |
-| `crash-test --mode exit --seconds 2` | Portable abrupt `os._exit(99)`, без finally |
+Тільки serve створює backend. CLI admin/backup/health не створюють input devices.
+Паролі, PIN і tokens не зберігайте в URL/localStorage; база та backup ігноруються Git.
 
-`release-check` доводить звільнення **стану цього процесу** та формування release events.
-Він не читає desktop/input stream і не може звільнити пристрої іншого живого процесу.
-Не запускати реальні експерименти паралельно. Використовуйте фіксоване container name
-з інструкції, щоб Docker відхилив випадковий другий тест.
+## Збережений PoC
 
-Нормальне завершення, SIGINT/SIGTERM і Python exceptions запускають best-effort
-release усіх власних keys/buttons у зворотному порядку та закриття обох devices.
-Одна помилка release не пропускає інші кнопки; помилка дає nonzero exit і закриття fd.
-Після SIGKILL/_exit kernel закриває fd при смерті процесу; чи коректно скинув state
-сам Xorg/LightDM, потрібно спостерігати на сервері. `restart: "no"` навмисний для PoC:
-аварійна тестова команда не перезапускається автоматично.
+Старий прототип незмінний у `src/home_remote_poc`, усі38тестів збережені.
+Інструкції — [POC.md](POC.md), [HOST_TEST.md](HOST_TEST.md). Окремі Dockerfile.poc,
+compose.poc.yaml та явний compose.uinput.yaml. Не запускайте real PoC одночасно
+з основним сервісом. Безпечна перевірка не відкриває uinput:
 
-Це фізична клавіатура, а не Unicode backend: не передавати паролі чи особистий текст.
-Тестувати у порожньому редакторі та безпечній ділянці desktop; media/combos можуть
-мати реальні наслідки у активній програмі. Користувачі den/tv не додаються до групи
-`input` або `home-remote-uinput`; потрібний GID додається тільки процесу контейнера.
+```bash
+docker compose -f compose.poc.yaml build poc
+docker compose -f compose.poc.yaml run --rm poc move --dx 20 --dy -10
+```
 
-## Склад і перевірки
+## Статус та документація
 
-- `src/home_remote_poc/`: allowlist, dry-run/uinput backends, state controller, CLI.
-- `tests/`: unit та dry-run subprocess tests; реальні events у тестах не виконуються.
-- `deploy/70-home-remote-uinput.rules`: приклад ручного host setup.
-- [HOST_DIAGNOSTICS.md](HOST_DIAGNOSTICS.md): шість окремих read-only перевірок.
-- [HOST_TEST.md](HOST_TEST.md): LightDM/den/tv/logout/reboot, crash tests і rollback.
-- [TEST_RESULTS.md](TEST_RESULTS.md): фактичні локальні результати та невиконані host checks.
-- [MIT](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Фактичні локальні перевірки й окремо надані адміністратором Linux результати PoC —
+[TEST_RESULTS.md](TEST_RESULTS.md). Новий сервіс ще потребує acceptance на реальному
+Linux, iPhone/iPad/Android, horizontal scroll, reboot persistence і повної матриці
+LightDM/den/tv/lock/logout. Latency/CPU/RAM фізичного керування не виміряні.
 
-Наступні етапи Home Remote починаються після успішної host-матриці, а не тільки
-після зелених dry-run tests. Прототип не налаштовує автозапуск і не займає порт 8096.
+HTTP не шифрує введення й сесії. Використовуйте лише довірену домашню мережу;
+див. [SECURITY.md](SECURITY.md). Розгортання у WAN не передбачене.
+
+| Документ | Призначення |
+|---|---|
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Установлення, firewall, acceptance, update/backup/rollback |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Потоки, протокол, state, обмеження |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Readiness, доступ, клавіатура, scroll |
+| [HOST_DIAGNOSTICS.md](HOST_DIAGNOSTICS.md) | Шість окремих read-only перевірок хоста |
+| [CHANGELOG.md](CHANGELOG.md) | Версія0.1.0 |
+| [RESEARCH.md](RESEARCH.md) | Попереднє дослідження; нове уточнення без lease має пріоритет |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Залежності й ліцензії |
+
+Ліцензія власного коду та іконок — [MIT](LICENSE).

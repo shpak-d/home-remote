@@ -1,6 +1,7 @@
 # Перевірка uinput PoC на Linux Mint
 
-Статус: **інструкція для адміністратора; на цільовому сервері ще не виконано**.
+Статус: **PoC перевірений адміністратором частково; точні результати — TEST_RESULTS.md.**
+Для v0.1.0 використовуйте DEPLOYMENT.md. Перед real PoC зупиніть тільки `home-remote`, щоб не створювати дублікати пристроїв. Наявні група GID986 та udev-правило вже встановлені; не повторюйте їх створення/rollback без перевірки походження.
 Фактичні локальні результати — [TEST_RESULTS.md](TEST_RESULTS.md).
 Зміни хоста нижче виконуються тільки вручну адміністратором. Код не встановлює
 правила, не створює host group, не перезавантажує ОС і не керує іншими Docker-проєктами.
@@ -19,11 +20,11 @@ GID mapping окремо. Решта інструкції припускає roo
 
 ```bash
 cd ~/home-remote
-test -f compose.yaml && test -f compose.uinput.yaml && test -f deploy/70-home-remote-uinput.rules
+test -f compose.poc.yaml && test -f compose.uinput.yaml && test -f deploy/70-home-remote-uinput.rules
 test -c /dev/uinput
 id
 udevadm --version
-docker compose -f compose.yaml config
+docker compose -f compose.poc.yaml config
 ```
 
 Потрібен udev >=247 для `:=`. Host Python 3.12.3 змінювати не потрібно: runtime —
@@ -93,11 +94,11 @@ uinput не створюються modules-load файли й не викону�
 ## 4. Build і dry-run без device mapping
 
 ```bash
-docker compose -f compose.yaml build
-docker compose -f compose.yaml run --rm -T poc
-docker compose -f compose.yaml run --rm -T poc info
-docker compose -f compose.yaml run --rm -T poc release-check --seconds 0
-docker compose -f compose.yaml run --rm -T --entrypoint python poc -m unittest discover -s tests -v
+docker compose -f compose.poc.yaml build
+docker compose -f compose.poc.yaml run --rm -T poc
+docker compose -f compose.poc.yaml run --rm -T poc info
+docker compose -f compose.poc.yaml run --rm -T poc release-check --seconds 0
+docker compose -f compose.poc.yaml run --rm -T --entrypoint python poc -m unittest discover -s tests -v
 ```
 
 Default command — help без `ready`/`frame`. `info` має показати UID 10001,
@@ -108,7 +109,7 @@ Unit tests усередині Linux image перевірять і dry-run SIGKIL
 ## 5. Перевірка merged Compose та ізоляції реального контейнера
 
 ```bash
-docker compose -f compose.yaml -f compose.uinput.yaml config
+docker compose -f compose.poc.yaml -f compose.uinput.yaml config
 ```
 
 Перевірити: тільки один mapping `/dev/uinput:/dev/uinput:rw`, UID/GID 10001:10001,
@@ -120,7 +121,7 @@ GID обов'язковий: без env Compose має відмовити в о�
 
 ```bash
 poc() {
-  docker compose -p home-remote-uinput-poc -f compose.yaml -f compose.uinput.yaml \
+  docker compose -p home-remote-uinput-poc -f compose.poc.yaml -f compose.uinput.yaml \
     run --rm -T --name home-remote-uinput-poc poc --backend uinput --execute "$@"
 }
 ```
@@ -342,7 +343,7 @@ cd ~/home-remote
 getent group home-remote-uinput
 stat -c 'uid=%u gid=%g mode=%a type=%F' /dev/uinput
 export HOME_REMOTE_UINPUT_GID="$(getent group home-remote-uinput | cut -d: -f3)"
-docker compose -f compose.yaml -f compose.uinput.yaml config
+docker compose -f compose.poc.yaml -f compose.uinput.yaml config
 ```
 
 Очікується, що GID/mode 660 збережено udev без ручного chmod. Знову визначити `poc`
@@ -393,7 +394,7 @@ docker stop --time 10 home-remote-uinput-poc
 
 ```bash
 docker rm home-remote-uinput-poc
-docker compose -p home-remote-uinput-poc -f compose.yaml down
+docker compose -p home-remote-uinput-poc -f compose.poc.yaml down
 docker image rm home-remote-uinput-poc:local
 ```
 

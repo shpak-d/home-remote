@@ -4,4 +4,13 @@
 *.yaml text eol=lf
 *.rules text eol=lf
 *.txt text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.svg text eol=lf
+*.webmanifest text eol=lf
+Dockerfile.poc text eol=lf
+licenses/** -whitespace
 Dockerfile text eol=lf

@@ -4,7 +4,8 @@
 пакети, не запускають контейнери, не змінюють Docker/udev/firewall/мережу.
 `sudo` нижче потрібний лише для читання захищених системних даних.
 Якщо команда відсутня/відмовлено в доступі — зафіксувати це, не встановлювати
-пакети автоматично. Відповіді зіставляються з [HOST_TEST.md](HOST_TEST.md).
+пакети автоматично. Відповіді зіставляються з [TEST_RESULTS.md](TEST_RESULTS.md)
+та [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 1. Конфігурація Docker
 
@@ -88,8 +89,8 @@ ip -6 route show
 ```
 
 Адресу `192.168.0.156` знайти разом із її CIDR prefix та interface. Не припускати `/24`.
-PoC має `network_mode: none`, тому CIDR не використовується для дозволу керування
-і мережеві налаштування не змінюються.
+Для HP450G0 адміністратор уже підтвердив `192.168.0.0/24`, enp4s0; звірте актуальний
+стан. Основний сервіс використовує CIDR allowlist. Старий PoC має `network_mode: none`.
 
 ## 5. Firewall backend
 
@@ -111,7 +112,8 @@ sudo nft list table ip6 docker-bridges
 Помилки «chain/table does not exist» тут є діагностикою, не приводом їх створити.
 `iptables --version` з `nf_tables` означає iptables frontend поверх nft, а не обов'язково
 native nftables backend Docker. Висновок робиться разом із daemon config/flags/logs
-і фактичними tables. PoC не потребує нових firewall rules: мережі й портів немає.
+і фактичними tables. Для основного сервісу ручне обмеження Docker forwarding
+описане в DEPLOYMENT.md; старий PoC не публікує порти.
 Джерела: [Docker iptables](https://docs.docker.com/engine/network/firewall-iptables/),
 [Docker nftables](https://docs.docker.com/engine/network/firewall-nftables/).
 
@@ -128,4 +130,4 @@ Docker може публікувати порт через NAT без окрем
 зіставити з published ports, Docker config і firewall rules. Порожній `ss` сам по собі
 не є резервуванням порту чи остаточним доказом відсутності NAT mapping.
 Не запускати test listener, не зупиняти знайдений сервіс і не звільняти порт автоматично.
-8096 залишається лише планом наступного етапу; цей PoC його не відкриває.
+Основний сервіс v0.1.0 публікує8096 лише після ручного запуску. Старий PoC порту не відкриває.

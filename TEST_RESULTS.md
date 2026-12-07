@@ -1,69 +1,79 @@
-# Фактичні результати етапу 1
+# Фактичні результати та невиконані перевірки
 
-Дата: **7 грудня 2026 року** (Europe/Kyiv).
-Стан: **код і локальні dry-run/unit перевірки готові; перевірка сервера очікується**.
+## Надано адміністратором цільового сервера
 
-## Локальне середовище та виконані тести
+Джерело: технічне завдання до v0.1.0; ці дії **не виконував агент у поточному
+середовищі**. Це результати попереднього PoC, не acceptance нового вебсервісу.
 
-Середовище автора: Windows, bundled CPython **3.12.16**, 64 bit.
-Тести не встановлювали залежностей і не мали evdev/uinput. Виконано:
+HP ProBook450G0, Mint22.3, X11/LightDM, den UID1000/tv UID1001; Docker29.1.3,
+Compose2.40.3, udev255. IP192.168.0.156, CIDR192.168.0.0/24, enp4s0.
+Container Python3.12.16; home-remote-uinput GID986; `/dev/uinput`
+root:home-remote-uinput0660, постійне udev-правило встановлене.
 
-```text
-PYTHONPATH=src python -m unittest discover -s tests -v
-Ran 38 tests
-OK (skipped=1)
-```
+Підтверджено адміністратором:
 
-Фактичний результат остаточного набору: **37 PASS, 1 SKIP, 0 FAIL**.
-Пропущено `test_sigkill_never_runs_python_cleanup`: реальна семантика Linux SIGKILL
-недоступна на Windows. Він запуститься у Linux image під час серверних unit tests.
+- Усі38PoC unit tests пройшли на Linux, image зібрався.
+- UID10001 без capabilities; два окремих virtual devices.
+- Курсор у LightDM; left/right click, фізична клавіатура, сесії den/tv.
+- Volume up/down/mute, ChromeF11, штатний release.
+- Після зовнішнього `docker kill --signal KILL` не спостерігалося stuck keys/buttons.
+- Vertical scroll:10подій REL_WHEEL по1кроку з інтервалом300ms на одному
+  постійному пристрої успішно прокручували в обидва боки.
 
-Підтверджено локально:
+Окрема одноразова scroll-команда не дала видимого результату. Причину **не
+встановлено**; HI_RES у v0.1.0 не додано. Підтвердження vertical scroll не доводить
+роботу horizontal scroll або нових mobile gestures.
 
-- Balanced down/up та SYN у dry-run, обидві осі руху/scroll, physical keycodes.
-- Duplicate down/up, зворотний release_all, chords зі збереженням вже затиснутого modifier.
-- Validation до backend creation, явний `--execute`, help/info без пристроїв.
-- Відмова за неправильного real/effective UID та іншої версії evdev до створення пристроїв.
-- Обидва virtual-device definitions, вимкнення optional event discovery та cleanup
-  після partial creation через **fake evdev adapter**, а не справжній kernel.
-- Обробка partial write/release failure з продовженням cleanup інших кнопок.
-- Окремий dry-run subprocess з SIGTERM: exit 143, release frames і closed.
-- Окремий dry-run subprocess з `os._exit(99)`: cleanup не виконується.
+Не підтверджені адміністратором: горизонтальне прокручування, права після reboot,
+повна матриця переходів графічних сесій, latency майбутнього вебпульта.
+Reboot зараз неможливий і залишається відкладеною перевіркою.
 
-Ці результати **не доводять** роботу реального uinput, Docker cgroups або LightDM.
+## Локальні перевірки v0.1.0 — 2026-12-07
 
-Додатково перевірено синтаксис усіх 9 Python-файлів parser-ом Python 3.12,
-`pyproject.toml` через stdlib `tomllib`, існування локальних Markdown links і баланс
-code fences. Спроба `bash -n` для прикладів команд не дала результату: Git Bash
-не зміг стартувати в Windows sandbox (`NtCreateDirectoryObject`, access denied).
-Це обмеження запуску shell, а не зафіксована синтаксична помилка host-команд.
-Автоматичну Bash-перевірку не позначено успішною; команди пройшли ручний review.
+Середовище агента: Windows, Python3.12.16; реального `/dev/uinput`, Docker Engine
+та встановленого Linux/WSL немає. Точний підсумок після фінального прогону
+наведено нижче; проміжні помилки не вважаються успішними тестами.
 
-## Невиконані перевірки
+Під час розроблення реальні тести виявили й допомогли виправити cleanup writer
+при порожній черзі, закриття destination SQLite backup і browser timer binding.
+Форми мають POST action навіть без JS, щоб native submit не передавав credentials
+у URL. Telemetry FastAPI явно вимкнена. Локальні тести не виконують фізичного введення.
 
-Docker CLI/daemon у локальному середовищі відсутні; WSL не встановлено.
-Збирання image, `docker compose config`, встановлення evdev та реальне відкриття
-`/dev/uinput` **не виконувалися**. Direct shell download з PyPI також був недоступний
-через DNS; version/license/source hash перевірено через вебджерело PyPI та GitHub source,
-без заяви про локальне встановлення чи перевірку завантаженого archive.
+| Перевірка | Фактичний результат |
+|---|---|
+| `python -m unittest discover -s tests -v` | 78 тестів: **77 passed, 1 skipped** (34.235 s) |
+| Збережені38PoC tests | 37 passed; actual SIGKILL test skipped тільки через Windows |
+| Нові40Python tests | Всі passed: auth/PIN/expiry/revoke, Host/Origin/CSRF/CIDR, HTTP/WS rate/size/connection limits,3клієнти, ownership/cleanup/epoch/stale/queue/fault/shutdown, persistence/backup/health, static Docker contracts |
+| `node --test tests/frontend/*.test.js` | **11/11 passed**: gestures, centroid, no false click, drag, fractions, order, frequency, acceleration, reset, physical labels |
+| `tools/browser_test.py` | Реальний installed Chrome/Chromium headless, dry-run: login/cookie/WS, tap, keys/modifiers/layout chord, media, settings persistence, PIN pairing,2клієнти, live revocation, local-only requests, без page errors/URL credentials; пройдено |
+| Browser viewport | 390×844, 1024×768, 844×390; screenshots оглянуті; горизонтального overflow сторінки немає |
+| Чисте встановлення | Нова `.cache/repro-venv`: `pip install --require-hashes -r requirements-dev.txt` успішно; `pip check` без помилок; evdev Linux marker очікувано skipped |
+| Resource probe | Windows dry-run test process: **85 938 176 bytes (~82 MiB) peak working set**,5Python threads,3одночасні login →200/429/429; readiness200 |
+| Ruff / compilation / Git hygiene | Новий Python-код lint+format пройшов; compileall пройшов; git diff check без помилок; секретні patterns і runtime DB/.env artifacts у кандидатах Git не знайдені |
+| Ліцензії | Metadata й повні license texts Python deps перевірені, notices збережені; runtime Python libs permissive; certifi MPL-2.0 тільки dev; GPL реалізацій у власний код не копіювали |
+| Docker | YAML/static security contracts пройшли; **Docker build/compose Engine виконання не запускалися** — Docker відсутній |
 
-| Цільова перевірка | Результат |
-| --- | --- |
-| Image build Python 3.12 + evdev 2.0.0 | НЕ ПЕРЕВІРЕНО |
-| Обчислення Compose самим Docker Compose | НЕ ПЕРЕВІРЕНО |
-| Rootless/userns фактичного Engine | НЕ ПЕРЕВІРЕНО |
-| udev version / права / GID після reboot | НЕ ПЕРЕВІРЕНО |
-| UID 10001, CapEff=0, NoNewPrivs=1 у контейнері | НЕ ПЕРЕВІРЕНО |
-| Тільки uinput mapping, без physical events/X11/network | НЕ ПЕРЕВІРЕНО runtime |
-| Mouse/key/chord/media на LightDM | НЕ ПЕРЕВІРЕНО |
-| Mouse/key/chord/media у den | НЕ ПЕРЕВІРЕНО |
-| Mouse/key/chord/media у tv | НЕ ПЕРЕВІРЕНО |
-| Logout / fast user switch | НЕ ПЕРЕВІРЕНО |
-| SIGTERM і SIGKILL з реальними held keys/buttons | НЕ ПЕРЕВІРЕНО |
-| Відсутність stuck state Xorg після device removal | НЕ ПЕРЕВІРЕНО |
-| Відновлення початкових host permissions/ACL | НЕ ПЕРЕВІРЕНО |
-| CIDR, firewall backend, порт 8096 на сервері | НЕ ПЕРЕВІРЕНО |
+Resource probe вимірює весь локальний тестовий процес із FastAPI/TestClient і
+серіалізованим реальним scrypt. Це не Linux RSS/cgroup-тест, не гарантія256MB
+для production і не CPU/latency benchmark. PIDs64 на хості не перевірені.
+Browser emulation не є перевіркою Safari/iOS/Android чи фізичного введення.
+Starlette попереджає про майбутнє вилучення HTTPX adapter; Uvicorn — про legacy
+websockets implementation. Зафіксовані версії працюють у цих тестах; це відомі
+deprecation warnings, не приховані помилки. Future dependency updates потребують
+повторного прогону й оновлення lock hashes.
 
-Виконати [HOST_DIAGNOSTICS.md](HOST_DIAGNOSTICS.md) і [HOST_TEST.md](HOST_TEST.md).
-Додати сюди тільки спостережені результати з датою, командами, exit codes і контекстом.
-Жодних змін цільового сервера під час підготовки PoC не зроблено.
+## Що ще виконати на HP450G0
+
+- Збирання нового Docker image, `compose config`, hashes Linux artifacts,
+  реальний UID/GID/devices/caps/readonly/health, cgroup256MB/PIDs64 під час scrypt.
+- Всі жести на реальних iOS Safari/Chrome/Android та iPad у двох орієнтаціях.
+- Home Screen standalone, safe-area й cookie persistence на реальному iPhone/iPad.
+- Horizontal scroll у програмі з горизонтальним overflow, усі фізичні shortcuts
+  та УКР/ENG XKB варіант конкретного сервера.
+- Новий сервіс у LightDM, den/tv, lock/logout/switch;3пристрої, Wi-Fi loss,
+  heartbeat cleanup приблизно3s, revoke, reconnect, SIGTERM і контрольований SIGKILL.
+- Фактична затримка, плавність, CPU/RAM, firewall дозволений/заборонений сегменти.
+- Права uinput і доступність після reboot, коли адміністратор зможе його виконати.
+
+Покрокова acceptance матриця й команди — [DEPLOYMENT.md](DEPLOYMENT.md).
+Не позначайте ці перевірки пройденими лише на підставі dry-run або попереднього PoC.
