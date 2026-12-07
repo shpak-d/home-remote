@@ -290,8 +290,14 @@ def create_app(config=None, store=None, writer=None):
                     continue
                 if age > 3 and command["type"] not in {"move", "scroll", "release"}:
                     break
-                result = await asyncio.wrap_future(
-                    writer.submit(connection, command, age)
+                result = await asyncio.wait_for(
+                    asyncio.shield(
+                        asyncio.wrap_future(writer.submit(connection, command, age))
+                    ),
+                    max(
+                        0,
+                        config.heartbeat_timeout - (time.monotonic() - last_heartbeat),
+                    ),
                 )
                 if result == "overflow":
                     break

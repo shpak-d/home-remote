@@ -103,16 +103,19 @@ class InputWriter:
 
     def submit(self, connection, command, age=0):
         future = Future()
+        result = None
         with self.condition:
             if not self.ready or connection not in self.active:
-                future.set_result("offline")
+                result = "offline"
             elif command["type"] in {"move", "scroll"} and age > 0.1:
-                future.set_result("stale")
+                result = "stale"
             elif len(self.queue) >= self.config.queue_size:
-                future.set_result("overflow")
+                result = "overflow"
             else:
                 self.queue.append((connection, command, self.clock(), future))
                 self.condition.notify()
+        if result is not None:
+            future.set_result(result)
         return future
 
     def _run(self):
@@ -131,28 +134,42 @@ class InputWriter:
                     self.condition.wait_for(
                         lambda: self.cleanup or self.queue or self.stopping
                     )
-                    for connection in self.cleanup:
-                        self.state.release(connection)
-                    self.cleanup.clear()
                     if self.stopping:
                         break
-                    if not self.queue:
-                        continue
-                    connection, command, queued_at, future = self.queue.popleft()
-                    in_flight = future
-                    # Synchronize disconnect invalidation with writes. No later write can escape cleanup.
-                    result = "offline"
-                    if connection in self.active:
-                        if (
-                            command["type"] in {"move", "scroll"}
-                            and self.clock() - queued_at > 0.1
-                        ):
-                            result = "stale"
-                        else:
-                            result = self.state.apply(connection, command)
-                    if not future.cancelled():
-                        future.set_result(result)
+                    cleanup = tuple(self.cleanup)
+                    self.cleanup.clear()
+                    if not cleanup:
+                        connection, command, queued_at, future = self.queue.popleft()
+                        active = connection in self.active
+                # Only this thread touches physical state. No device I/O or Future
+                # callbacks may run under the queue/connection metadata condition.
+                if cleanup:
+                    for connection in cleanup:
+                        self.state.release(connection)
+                    continue
+                in_flight = future
+                if not future.set_running_or_notify_cancel():
                     in_flight = None
+                    continue
+                result = "offline"
+                if active:
+                    if (
+                        command["type"] in {"move", "scroll"}
+                        and self.clock() - queued_at > 0.1
+                    ):
+                        result = "stale"
+                    else:
+                        result = self.state.apply(connection, command)
+                with self.condition:
+                    invalidated = connection not in self.active or self.stopping
+                if invalidated:
+                    # Disconnect can race with the ONE already selected command.
+                    # Finish that write, then compensate before completing it or
+                    # executing another command. Queued commands remain invalid.
+                    self.state.release(connection)
+                    result = "offline"
+                future.set_result(result)
+                in_flight = None
         except Exception:  # noqa: BLE001 -- backend boundary must fail closed on any write error.
             self.failed = True
         finally:
@@ -164,12 +181,20 @@ class InputWriter:
                 except Exception:  # noqa: BLE001 -- still complete pending requests if release fails.
                     self.failed = True
             with self.condition:
-                if in_flight is not None and not in_flight.done():
-                    in_flight.set_result("offline")
-                while self.queue:
-                    future = self.queue.popleft()[3]
-                    if not future.done():
-                        future.set_result("offline")
+                pending = [item[3] for item in self.queue]
+                self.queue.clear()
+                self.active.clear()
+                self.cleanup.clear()
+            if in_flight is not None:
+                pending.append(in_flight)
+            for future in pending:
+                if (
+                    future is not in_flight
+                    and not future.set_running_or_notify_cancel()
+                ):
+                    continue
+                if not future.done():
+                    future.set_result("offline")
 
     def close(self):
         with self.condition:

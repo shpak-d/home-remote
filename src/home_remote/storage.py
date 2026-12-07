@@ -152,18 +152,22 @@ class Store:
     def consume_pin(self, pin, name, lifetime):
         with self.lock:
             row = self.db.execute("SELECT * FROM pins WHERE id=1").fetchone()
-            encoded = secret_hash(pin, row["salt"] if row else bytes(16))
-            if (
-                not row
-                or row["expires"] <= self.clock()
-                or not hmac.compare_digest(encoded, row["hash"])
-            ):
+        # KDF runs on the authentication executor, without blocking SQLite readers.
+        encoded = secret_hash(pin, row["salt"] if row else bytes(16))
+        if not row or not hmac.compare_digest(encoded, row["hash"]):
+            return None
+        with self.lock, self.db:
+            # Compare-and-delete identifies this exact PIN generation. The write
+            # transaction serializes competing Store instances as well as threads.
+            # Recheck expiry AFTER hashing; replacement/consumption must also win.
+            removed = self.db.execute(
+                "DELETE FROM pins WHERE id=1 AND salt=? AND hash=? AND expires=? AND expires>?",
+                (row["salt"], row["hash"], row["expires"], self.clock()),
+            )
+            if removed.rowcount != 1:
                 return None
-            # Authentication executor serializes pairing; transaction makes PIN consumption atomic.
-            with self.db:
-                self.db.execute("DELETE FROM pins")
-                token = self._issue_locked(name, "controller", lifetime)
-            return token
+            # Failure to issue a session rolls back consumption in the same transaction.
+            return self._issue_locked(name, "controller", lifetime)
 
     def settings(self, device, settings=None, name=None):
         with self.lock, self.db:
