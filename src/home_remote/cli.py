@@ -10,7 +10,7 @@ from .storage import Store
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Home Remote v0.1.0")
+    parser = argparse.ArgumentParser(description="Home Remote v0.2.0")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve")
     commands.add_parser("admin-create")

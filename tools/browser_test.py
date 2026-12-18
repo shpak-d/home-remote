@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import uvicorn
 from playwright.sync_api import sync_playwright
@@ -12,6 +13,7 @@ from playwright.sync_api import sync_playwright
 from home_remote.app import create_app
 from home_remote.config import Config
 from home_remote.storage import Store
+from home_remote.usb_ir import UsbIr
 
 
 def main():
@@ -25,10 +27,30 @@ def main():
             port=8806,
             network="127.0.0.0/8",
             startup_wait=0,
+            usb_ir_enabled=True,
         )
         store = Store(config.database)
         store.create_admin("browser test phrase only")
-        app = create_app(config, store)
+
+        class MockIrPort:
+            failure = False
+            calls: ClassVar[list] = []
+
+            def __init__(self, path):
+                pass
+
+            def check(self):
+                if self.failure:
+                    raise FileNotFoundError("mock missing USB")
+
+            def exchange(self, payload, expected):
+                self.calls.append(payload)
+                return expected
+
+            def close(self):
+                pass
+
+        app = create_app(config, store, usb_ir=UsbIr(config, factory=MockIrPort))
         server = uvicorn.Server(
             uvicorn.Config(
                 app,
@@ -71,7 +93,7 @@ def main():
                 page.locator("#login").screenshot(
                     path=str(artifacts / "login-mobile.png")
                 )
-                page.locator("summary").click()
+                page.locator("#login summary").click()
                 page.locator("#admin-form [name=name]").fill("Browser phone")
                 page.locator("#admin-form [name=password]").fill(
                     "browser test phrase only"
@@ -99,6 +121,29 @@ def main():
                 page.locator("#switch-layout").tap()
                 page.locator("[data-tab=media]").click()
                 page.locator("[data-key=KEY_VOLUMEUP]").tap()
+                page.locator("[data-tab=television]").click()
+                page.get_by_text("USB ІЧ доступний", exact=True).wait_for()
+                assert not MockIrPort.calls, "status must not transmit"
+                for command in ["power_on", "power_off", "volume_up", "volume_down"]:
+                    page.locator(f"[data-tv-command={command}]").tap()
+                    page.locator("#tv-result").filter(
+                        has_text="передавання підтверджено"
+                    ).wait_for()
+                assert MockIrPort.calls == [b"1", b"0", b"+", b"-"]
+                assert (
+                    "Стан телевізора невідомий"
+                    in page.locator("#tv-result").inner_text()
+                )
+                page.screenshot(path=str(artifacts / "television-mobile.png"))
+                MockIrPort.failure = True
+                page.locator("#tv-refresh").click()
+                page.locator("#tv-status").filter(
+                    has_text="Передавач недоступний"
+                ).wait_for()
+                assert page.locator("[data-tv-command=power_on]").is_disabled()
+                MockIrPort.failure = False
+                page.locator("#tv-refresh").click()
+                page.get_by_text("USB ІЧ доступний", exact=True).wait_for()
                 page.locator("[data-tab=settings]").click()
                 page.locator("#device-name").fill("Persisted phone")
                 page.locator("[name=frequency]").select_option("30")
@@ -127,7 +172,9 @@ def main():
                 page.locator(".device-row").filter(
                     has_text="Browser tablet"
                 ).get_by_role("button").click()
-                tablet.get_by_text("Потрібен вхід", exact=True).wait_for(timeout=6000)
+                tablet.locator("#status span").get_by_text(
+                    "Потрібен вхід", exact=True
+                ).wait_for(timeout=6000)
                 page.set_viewport_size({"width": 844, "height": 390})
                 page.locator("[data-tab=touchpad]").click()
                 page.screenshot(path=str(artifacts / "touchpad-landscape.png"))
@@ -151,6 +198,7 @@ def main():
                         "physical keys + modifier",
                         "layout chord",
                         "media",
+                        "TV mock USB status / four commands / removal / recovery",
                         "settings persistence",
                         "PIN pairing",
                         "two clients",

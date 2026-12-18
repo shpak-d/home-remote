@@ -41,6 +41,27 @@ class DeploymentTests(unittest.TestCase):
             dockerfile,
         )
 
+    def test_usb_ir_is_opt_in_and_maps_only_one_extra_device(self):
+        base = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+        override = yaml.safe_load(
+            (ROOT / "compose.usb-ir.yaml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(list(override["services"]), ["home-remote"])
+        service = override["services"]["home-remote"]
+        self.assertEqual(set(service), {"devices", "group_add", "environment"})
+        self.assertEqual(service["environment"]["HOME_REMOTE_USB_IR_ENABLED"], "1")
+        self.assertIn("HOME_REMOTE_USB_IR_GID:?", service["group_add"][0])
+        (device,) = service["devices"]
+        self.assertIn(
+            "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_9C:CC:01:7B:7C:E8-if00",
+            device["source"],
+        )
+        self.assertEqual(device["permissions"], "rw")
+        self.assertIn("/dev/home-remote-ir", device["target"])
+        self.assertNotIn(
+            "HOME_REMOTE_USB_IR_ENABLED", base["services"]["home-remote"]["environment"]
+        )
+
     def test_no_url_credentials_or_remote_assets(self):
         html = (ROOT / "src/home_remote/static/index.html").read_text(encoding="utf-8")
         for form in ["pair", "admin", "settings"]:

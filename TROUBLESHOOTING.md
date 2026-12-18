@@ -1,5 +1,46 @@
 # Діагностика
 
+## USB ІЧ / Телевізор
+
+«USB ІЧ вимкнено» — базовий Compose без `compose.usb-ir.yaml`. Це штатний режим.
+Для ввімкнення та перевірки фактичного GID див. [DEPLOYMENT](DEPLOYMENT.md#usb-ir-v020).
+«USB ІЧ доступний» означає, що tty відкрито й перевірено; firmware та ІЧ-світлодіод
+так не перевіряються. Статус оновлюється при відкритті розділу або явній перевірці.
+
+Діагностика без ІЧ/input команд (на хості Linux):
+
+```bash
+IR_BY_ID='/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_9C:CC:01:7B:7C:E8-if00'
+readlink -f -- "$IR_BY_ID"
+getent group dialout
+stat -Lc '%U:%G mode=%a gid=%g device=%t:%T' -- "$IR_BY_ID"
+docker inspect home-remote --format '{{.Config.User}} {{json .HostConfig.GroupAdd}} {{json .HostConfig.Devices}}'
+docker compose -f compose.yaml -f compose.usb-ir.yaml exec -T home-remote python -c 'import os; print(os.getuid(), os.getgroups()); print(os.stat("/dev/home-remote-ir"))'
+```
+
+- `permission_denied`: звірте числовий GID tty та `.env`; UID10001 повинен мати
+  цю supplementary group і групові rw. Не використовуйте chmod666/root/privileged.
+- `device_busy`: закрийте лише відому програму, що тримає цей ESP32 (Serial Monitor,
+  інший Home Remote). `fuser -v "$IR_BY_ID"` допоможе переглянути власників.
+  Не зупиняйте всі serial/system сервіси навмання; TIOCEXCL не виганяє старі handles.
+- `busy`/409: інша операція USB ще триває. Вона не ставить вашу команду в чергу.
+  Зачекайте й натисніть перевірку, а потім явно потрібну дію.
+- `device_unavailable`: перевірте кабель, by-id, mapping і permissions. Після
+  replug виконайте `up ... --force-recreate`, як у DEPLOYMENT; restart недостатньо.
+- `ack_timeout`/504, `unexpected_ack`, втрата HTTP: результат передачі невідомий.
+  Перевірте ТВ перед повторенням, особливо Toggle. Немає автоматичних retries.
+  Очікується точний ACK із LF/CRLF за1s, максимум128bytes; не змінюйте firmware
+  навмання. Жодних довільних serial bytes API не приймає.
+- ACK є, а ТВ не реагує: перевірте напрямок/перешкоди ІЧ, живлення KY-005 і
+  фактичний результат на ТВ. ACK підтверджує роботу передавача, не стан телевізора.
+- Docker не створює контейнер без ESP32: це `devices` mapping до запуску застосунку.
+  Використайте тільки `compose.yaml` і force-recreate. Той самий volume/auth збережеться.
+- Compose відхиляє `source/target/permissions`: версія не підтримує довгий синтаксис
+  devices. Перевірте сумісність; двокрапки в цьому by-id не дозволяють short syntax.
+
+Readiness не залежить від USB ІЧ. Якщо миша/клавіатура й health не працюють,
+перевірте нижче чинний uinput/SQLite окремо. Сирі ACK/шляхи не журналюються API.
+
 ## UI: «Помилка сервера» або readiness 503
 
 ```bash

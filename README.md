@@ -1,4 +1,4 @@
-# Home Remote v0.1.0
+# Home Remote v0.2.0
 
 Локальний вебпульт для Linux через дві постійні uinput мишу/клавіатуру.
 Тачпад, фізична УКР/ENG клавіатура та мультимедіа у браузері телефона або iPad.
@@ -21,10 +21,19 @@ HTML/CSS/VanillaJS. Усі UI-ресурси локальні. Node потріб
 - Адміністратор із локальної CLI, scrypt, одноразовий PIN, remembered сесії,
   негайне відкликання доступу, per-device налаштування, SQLite backup.
 - Темний український UI, safe-area, portrait/landscape, manifest і власні іконки.
+- Окремий розділ «Телевізор»: Samsung UE40D8000 через USB ESP32-C3 + KY-005,
+  увімкнення/вимкнення, гучність і додатковий Toggle. Без Wi-Fi/Bluetooth ESP32.
+
+USB ІЧ опціональний і за замовчуванням вимкнений. Чинний `compose.yaml` працює
+без ESP32; для передавача додається `compose.usb-ir.yaml` до того самого сервісу.
+ACK підтверджує тільки передавання команди; стан телевізора завжди невідомий.
+Перевірка доступності не надсилає ІЧ. Немає автоматичного повторення команд.
+Оновлення зі збереженням `.env`, SQLite та налаштувань, фактичний GID `dialout`,
+перепідключення й точні команди — [оновлення до v0.2.0](DEPLOYMENT.md#usb-ir-v020).
 
 Вибір УКР/ENG змінює **тільки підписи**. Системна XKB розкладка Linux перемикається
 вручну користувачем; Unicode/clipboard injection і native phone keyboard не входять
-у v0.1.0. Жести й медіа залежать від обробки активною програмою Linux.
+у поточну версію. Жести й медіа залежать від обробки активною програмою Linux.
 
 ## Розгортання на HP450G0
 
@@ -33,8 +42,8 @@ HTML/CSS/VanillaJS. Усі UI-ресурси локальні. Node потріб
 
 ```bash
 git fetch origin
-git switch codex/v0.1.0
-git pull --ff-only origin codex/v0.1.0
+git switch codex/v0.2.0
+git pull --ff-only origin codex/v0.2.0
 test -e .env || cp .env.example .env
 # Звірте чинну .env: HOME_REMOTE_UINPUT_GID=986. Не перезаписуйте її.
 docker compose config --quiet
@@ -45,13 +54,15 @@ docker compose exec -T home-remote python -m home_remote healthcheck
 ```
 
 Admin-create вводить нову парольну фразу інтерактивно, без стандартного пароля.
+Це крок лише первинного встановлення; під час оновлення повторювати його не потрібно.
 Потім відкрийте адресу, увійдіть через «Я адміністратор», створіть PIN у параметрах
 для інших пристроїв. Cookie живе30днів. Не використовуйте справжній Linux-пароль.
 
-Контейнер `home-remote`: UID10001, group_add фактичного GID986, тільки `/dev/uinput`,
+Контейнер `home-remote`: UID10001, group_add фактичного GID986, базово `/dev/uinput`,
 cap_drop ALL, no-new-privileges, readonly rootfs, persistent/data, memory256MB/PIDs64,
 restartunlessstopped. Немає X11, Docker socket, privileged, `/dev/input` чи home mounts.
-Код не змінює udev/firewall/інші Docker-проєкти. Перезавантаження зараз не потрібне.
+USB override додає тільки один tty та його фактичний GID. Код не змінює
+udev/firewall/інші Docker-проєкти. Перепрошивання ESP32 не потрібне.
 
 ## Локальна розробка та dry-run
 
@@ -110,7 +121,7 @@ HTTP не шифрує введення й сесії. Використовуй�
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Потоки, протокол, state, обмеження |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Readiness, доступ, клавіатура, scroll |
 | [HOST_DIAGNOSTICS.md](HOST_DIAGNOSTICS.md) | Шість окремих read-only перевірок хоста |
-| [CHANGELOG.md](CHANGELOG.md) | Версія0.1.0 |
+| [CHANGELOG.md](CHANGELOG.md) | Версії та зміни |
 | [RESEARCH.md](RESEARCH.md) | Попереднє дослідження; нове уточнення без lease має пріоритет |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Залежності й ліцензії |
 

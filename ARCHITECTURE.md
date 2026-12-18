@@ -1,4 +1,4 @@
-# Архітектура Home Remote v0.1.0
+# Архітектура Home Remote v0.2.0
 
 ## Потік введення
 
@@ -90,11 +90,13 @@ Backup використовує SQLite backup API з коректним закр
 | guard | Host/Origin/CIDR, HTTP bounds, CSP |
 | storage | scrypt, пристрої, сесії, PIN, налаштування, backup |
 | writer | Єдиний writer, bounded FIFO, ownership, cleanup |
+| usb_ir | Опціональний окремий executor, exclusive tty, allowlist та ACK |
 | app | HTTP, WS, lifecycle, connection limits |
 | cli | serve, admin-create, backup, healthcheck |
 | static/input.js | Coalescing, fractions, velocity gain, hold sources |
 | static/gestures.js | Pointer state machine, centroid, drag/cancel |
 | static/keyboard.js | Явні фізичні позиції й підписи УКР/ENG |
+| static/tv.js | USB status/команди, без replay, фізичний стан ТВ невідомий |
 
 Ліміт 8 WS загалом, 2 на запис пристрою; три різні пристрої можуть бути
 підключені одночасно. 180 повідомлень/s на WS із burst 240; WS 4 KiB, HTTP 8 KiB.
@@ -108,3 +110,39 @@ Frontend не має build step, CDN, framework, service worker чи secure-cont
 залежності. Вбудована telemetry FastAPI явно вимкнена; exporters не встановлені.
 UK/EN — підписи фізичних позицій, реальну XKB розкладку Linux користувач змінює
 вручну узгодженою комбінацією. Зворотного читання Caps/layout немає.
+
+## USB ІЧ v0.2.0
+
+Авторизований HTTP → strict `TvCommand` → окремий однонитковий executor →
+ESP32 через tty. USB не використовує input writer, KDF executor або DB lock.
+Немає черги команд: зайнятий слот повертає 409 одразу. GET status під час роботи
+повертає останній snapshot із `busy=true`. Відміна HTTP очікування не звільняє
+слот до завершення операції й не повторює байт. Уже прийнята команда може
+завершитися після logout/revoke; нові запити з відкликаною сесією відхиляються.
+
+При старті немає відкриття tty. Перший авторизований status/command відкриває
+постійний descriptor: Linux stdlib termios, `O_NONBLOCK`, `O_NOCTTY`, 115200 8N1,
+без flow control, `flock` і `TIOCEXCL`. Код не перемикає DTR/RTS і не прошиває ESP32.
+Status перевіряє доступ до character device, його identity та poll HUP/ERR;
+він не доводить справність firmware/ІЧ-світлодіода. ACK приходить лише на команду.
+
+Сервер вибирає рівно один байт і очікуваний рядок із незмінного allowlist:
+`power_on→1`, `power_off→0`, `power_toggle→p`, `volume_up→+`, `volume_down→-`.
+Байт передається без LF. ACK очікується з LF або CRLF, максимум128 bytes;
+перед write старий input відкидається. Спільний monotonic deadline read/write —
+1 s; немає `tcdrain`, блокувального read або повторного write. Неправильний ACK,
+EOF, timeout, права, busy чи відсутність пристрою дають контрольовану помилку й
+закриття descriptor. Наступна явна перевірка може відкрити його знову.
+Таймаут означає невідомий результат: байт міг уже спричинити ІЧ.
+Протокол firmware без request IDs не дає абсолютної кореляції запізнілих ACK;
+після помилки користувач перевіряє ТВ перед повторенням, особливо Toggle.
+
+Неблокувальний режим і select обмежують звичайне очікування tty; hard deadline
+для завислого kernel ioctl/драйвера не гарантується. USB-потік ізольований від
+event loop/uinput/auth; штатне shutdown очікує його завершення. У UI запит має
+3.5 s timeout, без offline queue, polling або repeat при утриманні кнопки.
+Перевірка явна: при відкритті розділу, відновленні сесії в ньому або кнопкою.
+Показаний статус — остання перевірка, не постійний моніторинг.
+
+Healthcheck/readiness як раніше залежать тільки від input writer і SQLite.
+Опціональне обладнання не створює schema migrations чи нових налаштувань у DB.

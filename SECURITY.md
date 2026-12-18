@@ -38,6 +38,7 @@ HttpOnly, SameSite і CSP цього не усувають. Cookie `Secure` ви
   доступ до них слід обмежувати так само, як до конфігурації доступу.
 - UID10001, cap_drop ALL, no-new-privileges, readonly rootfs, тільки `/dev/uinput`,
   без фізичних event devices/X11/Docker socket. Група uinput дає глобальне введення.
+  Опціональний USB override додає лише один tty з `rw` та його фактичний host GID.
 
 Не існує захисту від адміністратора Docker/хоста або вже скомпрометованого
 авторизованого пристрою. Rate limits обмежують навантаження, проте не гарантують
@@ -56,3 +57,17 @@ DEPLOYMENT; усі pairing/settings буде втрачено. Автомати�
 
 Ліцензії та lock-файли — [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Цей набір перевірок не є незалежним security audit або повним SBOM базового образу.
+
+## Опціональний USB ІЧ
+
+Обидва `/api/tv/*` використовують чинну авторизацію та per-device HTTP limits;
+POST додатково CSRF/Origin/JSON bounds. API приймає лише символічний allowlist,
+не байти, ACK або device path. Шлях задає адміністратор через env/Compose, а не
+клієнт. Повідомлення про помилки не розкривають host paths чи сирі serial дані.
+Авторизований controller може керувати ТВ так само, як Linux media keys.
+ІЧ не автентифікується на самому телевізорі; ACK від ESP32 не засвідчує стан ТВ.
+
+Процес не отримує root, sudo, privileged, capabilities, Docker socket, весь `/dev`
+або wildcard device rules. Доступ `dialout` у контейнері поширюється лише на
+явно переданий tty. Інші serial-програми не повинні тримати цей пристрій:
+exclusive mode не видаляє вже відкриті сторонні descriptors.

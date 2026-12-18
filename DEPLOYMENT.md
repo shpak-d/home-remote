@@ -1,4 +1,7 @@
-# Розгортання Home Remote v0.1.0
+# Розгортання Home Remote v0.2.0
+
+Для чинного встановлення v0.1.0 починайте з [USB IR v0.2.0](#usb-ir-v020).
+Розділи 1–10 нижче описують базове первинне встановлення без USB ІЧ.
 
 Команди призначені для адміністратора HP450G0 (Linux Mint22.3, Docker rootful
 без remap). Агент не виконував їх на сервері. Група home-remote-uinput GID986 і
@@ -12,8 +15,8 @@
 cd ~/home-remote
 git status --short
 git fetch origin
-git switch codex/v0.1.0
-git pull --ff-only origin codex/v0.1.0
+git switch codex/v0.2.0
+git pull --ff-only origin codex/v0.2.0
 git rev-parse HEAD
 getent group home-remote-uinput
 stat -c '%U:%G %a' /dev/uinput
@@ -21,7 +24,7 @@ sudo ss -ltnp 'sport = :8096'
 ```
 
 За наявності локальних змін спершу збережіть їх. Нову копію можна отримати через
-`git clone --branch codex/v0.1.0 https://github.com/shpak-d/home-remote.git ~/home-remote`.
+`git clone --branch codex/v0.2.0 https://github.com/shpak-d/home-remote.git ~/home-remote`.
 Порт8096 повинен бути вільним; чужі контейнери не зупиняйте. Окремі read-only
 перевірки Docker, namespaces, udev, CIDR, firewall backend і порту —
 [HOST_DIAGNOSTICS.md](HOST_DIAGNOSTICS.md). Якщо rootless/remap активний, потрібна
@@ -68,7 +71,7 @@ docker build --target tests -t home-remote:tests .
 docker run --rm --network none --memory 256m --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges home-remote:tests
 ```
 
-Очікується92тести без Windows skip. Це також перевіряє тестовий процес при
+Актуальна кількість тестів — у TEST_RESULTS.md. Це також перевіряє процес при
 memory256MB/PIDs64; production login/load перевірте окремо нижче. На машині агента
 цей Docker target не виконувався. Основний фінальний runtime stage не містить
 dev-залежностей тестів або Node.
@@ -171,17 +174,8 @@ Reboot зараз не виконувати. Позначте його «від�
 
 ## 11. Оновлення
 
-Спершу backup (крок12), збережіть попередній image ID і commit. Наприклад:
-
-```bash
-docker image tag home-remote:0.1.0 home-remote:previous
-git rev-parse HEAD
-git fetch origin
-git pull --ff-only origin codex/v0.1.0
-docker compose build --pull home-remote
-docker compose up -d --no-deps home-remote
-docker compose exec -T home-remote python -m home_remote healthcheck
-```
+Точні команди зі збереженням запущеного образу, `.env` і backup наведені
+в [USB IR v0.2.0](#usb-ir-v020). Без USB виконайте там варіант базового Compose.
 
 Не використовуйте `down -v` під час update. Для майбутньої версії перевірте її
 міграції перед відкриттям старого DB. Поточна версія не має destructive migrations.
@@ -200,13 +194,8 @@ device names, налаштування; зберігайте його прива
 
 ## 13. Відкат і видалення
 
-Для image rollback без зміни DB, якщо schema сумісна:
-
-```bash
-docker compose stop home-remote
-docker image tag home-remote:previous home-remote:0.1.0
-docker compose up -d --no-deps --no-build home-remote
-```
+Для повернення з v0.2.0 до збереженого v0.1.0 без зміни DB використовуйте
+[rollback нижче](#rollback-v020). Schema цих двох версій сумісна.
 
 Для відновлення DB спершу зупиніть сервіс, збережіть поточний volume/backup.
 Запустіть disposable CLI-контейнер **тільки цього проєкту** й відновіть файл із
@@ -221,6 +210,184 @@ docker compose up -d --no-deps home-remote
 Копія `/data/backup-0.1.0.sqlite3` має бути саме очікуваним backup; після відновлення
 старі сесії з backup знову чинні до expiry, а новіші зникнуть. Для старого PoC:
 `docker compose stop home-remote`, далі команди [POC.md](POC.md) з compose.poc.yaml.
+
+<a id="usb-ir-v020"></a>
+
+## USB IR v0.2.0: ручне оновлення з 11f033b
+
+ESP32-C3 уже прошито: KY-005 на GPIO4 через150 Ом; не перепрошивайте його.
+Wi-Fi/Bluetooth ESP32 не використовуються. Усі наведені дії виконує адміністратор
+вручну на Linux Mint/HP ProBook450G0. Агент не підключався до сервера.
+Передумова: зміни v0.2.0 мають бути доступні в репозиторії/передані на хост;
+локальне створення гілки агентом саме по собі не публікує її в origin.
+
+### Збереження та отримання коду
+
+Переконайтеся, що `git status --short` порожній і ви оновлюєте саме цей проєкт.
+Не змінюйте чинний project name/volume. Ці команди не зупиняють інші сервіси:
+
+```bash
+cd ~/home-remote
+git status --short
+git rev-parse HEAD
+mkdir -p host-results
+chmod 700 host-results
+UPDATE_STAMP=$(date +%Y%m%d-%H%M%S)
+cp -p .env "host-results/env-before-v0.2.0-$UPDATE_STAMP"
+chmod 600 "host-results/env-before-v0.2.0-$UPDATE_STAMP"
+docker inspect home-remote --format '{{.Image}}'
+docker image tag "$(docker inspect home-remote --format '{{.Image}}')" home-remote:rollback-before-v0.2.0
+docker compose -f compose.yaml exec -T home-remote python -m home_remote backup "/data/before-v0.2.0-$UPDATE_STAMP.sqlite3"
+docker cp "home-remote:/data/before-v0.2.0-$UPDATE_STAMP.sqlite3" "host-results/before-v0.2.0-$UPDATE_STAMP.sqlite3"
+chmod 600 "host-results/before-v0.2.0-$UPDATE_STAMP.sqlite3"
+git fetch origin
+git switch codex/v0.2.0
+git pull --ff-only origin codex/v0.2.0
+git merge-base --is-ancestor 11f033b HEAD
+```
+
+Зупиніться, якщо будь-яка команда неуспішна. Збережений rollback tag має бути
+вільним або містити саме очікувану резервну версію; не перезаписуйте єдину
+потрібну старішу копію при повторному оновленні. Паролі/admin-create не змінюйте.
+SQLite schema v0.2.0 не змінюється; сесії та налаштування лишаються в `data`.
+
+### Пристрій та фактичний GID (без передавання команд)
+
+```bash
+IR_BY_ID='/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_9C:CC:01:7B:7C:E8-if00'
+test -c "$IR_BY_ID"
+readlink -f -- "$IR_BY_ID"
+getent group dialout
+stat -Lc '%n %U:%G mode=%a gid=%g device=%t:%T' -- "$IR_BY_ID"
+IR_GID=$(stat -Lc '%g' -- "$IR_BY_ID")
+DIALOUT_GID=$(getent group dialout | cut -d: -f3)
+test -n "$DIALOUT_GID" && test "$IR_GID" = "$DIALOUT_GID"
+printf 'HOME_REMOTE_USB_IR_GID=%s\n' "$IR_GID"
+getent group home-remote-uinput
+docker compose version
+```
+
+Фактичний GID `dialout` агенту невідомий: його треба звірити цими командами,
+**не підставляти навмання20**. Якщо GID tty не збігається з `dialout`, зупиніться
+й перевірте локальні udev/права; не виправляйте chmod666 або privileged.
+Очікуються character device, групові `rw`, root: dialout і зазвичай0660.
+`/dev/ttyACM0` — лише поточне ім'я; Compose використовує стабільний by-id.
+Закрийте Serial Monitor/інші програми, що вже відкрили саме цей порт.
+
+У редакторі додайте до **наявної** `.env` тільки ці відсутні рядки. У першому
+вкажіть числовий результат попередньої перевірки замість тексту-підказки:
+
+```dotenv
+HOME_REMOTE_USB_IR_GID=<фактичний числовий IR_GID>
+HOME_REMOTE_USB_IR_HOST_DEVICE=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_9C:CC:01:7B:7C:E8-if00
+HOME_REMOTE_USB_IR_DEVICE=/dev/home-remote-ir
+```
+
+Не додавайте `HOME_REMOTE_USB_IR_ENABLED` або `COMPOSE_FILE`: увімкнення задає
+явний override. Збережіть попередні HOST/PORT/NETWORK/UINPUT_GID. У контейнері
+залишається UID10001; `group_add` додає числовий GID, назва dialout усередині
+образу не потрібна. Немає sudo/root/privileged, wildcard device rules чи всього `/dev`.
+
+### Збирання, перевірка та запуск
+
+```bash
+docker compose -f compose.yaml -f compose.usb-ir.yaml config --quiet
+docker compose -f compose.yaml -f compose.usb-ir.yaml config
+docker compose -f compose.yaml build --pull home-remote
+docker compose -f compose.yaml -f compose.usb-ir.yaml up -d --no-deps --no-build --force-recreate home-remote
+docker compose -f compose.yaml -f compose.usb-ir.yaml exec -T home-remote python -m home_remote healthcheck
+docker inspect home-remote --format '{{.Config.User}} {{json .HostConfig.GroupAdd}} {{json .HostConfig.Devices}}'
+docker inspect home-remote --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.ReadonlyRootfs}}'
+docker compose -f compose.yaml -f compose.usb-ir.yaml exec -T home-remote python -c 'import os,stat; p="/dev/home-remote-ir"; s=os.stat(p); print("uid",os.getuid(),"groups",os.getgroups(),"gid",s.st_gid,"character",stat.S_ISCHR(s.st_mode),"rw",os.access(p,os.R_OK|os.W_OK))'
+curl --fail --max-time 5 http://192.168.0.156:8096/health/live
+curl --fail --max-time 5 http://192.168.0.156:8096/health/ready
+```
+
+Перегляд `config` не відкриває tty; перевірте рівно два devices: чинний uinput і
+один USB tty `rw`. Немає нового сервісу/порту/mount, privilege чи capabilities.
+Довгий синтаксис `source/target/permissions` необхідний через двокрапки в by-id;
+якщо ваша версія Compose його відхиляє, не запускайте неперевірену конфігурацію.
+Потрібна сумісна Compose; не замінюйте by-id випадковим `/dev/ttyACM0`.
+[Compose parser](https://github.com/compose-spec/compose-go/blob/main/transform/device.go)
+і [schema devices](https://github.com/compose-spec/compose-go/blob/main/schema/compose-spec.json)
+визначають цей синтаксис. [termios](https://docs.python.org/3.12/library/termios.html)
+та [TIOCEXCL](https://man7.org/linux/man-pages/man2/TIOCEXCL.2const.html) — основа tty адаптера.
+
+Якщо ESP32 зараз відсутній, **не застосовуйте USB override**. Оновіть лише базовий
+сервіс, він матиме «USB ІЧ вимкнено», чинні input/auth/health продовжать роботу:
+
+```bash
+docker compose -f compose.yaml config --quiet
+docker compose -f compose.yaml build --pull home-remote
+docker compose -f compose.yaml up -d --no-deps --no-build --force-recreate home-remote
+docker compose -f compose.yaml exec -T home-remote python -m home_remote healthcheck
+```
+
+### Ручна acceptance перевірка
+
+1. Відкрийте чинну адресу, переконайтеся, що збережені вхід/settings, працюють
+   тачпад і клавіатура. У «Телевізор» натисніть «Перевірити доступність» —
+   **це не передає ІЧ** й підтверджує лише доступ до tty.
+2. Спрямуйте KY-005 на Samsung і явно натисніть «Увімкнути», «Вимкнути»,
+   «Гучніше», «Тихіше», перевіряючи кожну дію фізично. Очікується точний ACK
+   відповідно `OK: POWER ON/OFF`, `OK: VOLUME UP/DOWN`. Передається один байт
+   `1/0/+/-`, без LF. Додатковий Toggle — `p`, ACK `OK: POWER TOGGLE`.
+3. ACK не свідчить, що ТВ увімкнений/вимкнений. UI має писати про передавання
+   й невідомий стан ТВ. Після timeout/network error перевірте фізичний результат
+   перед повторенням; усі команди, зокрема Toggle, автоматично не повторюються.
+4. На іншому авторизованому пристрої перевірте доступ; неавторизований запит
+   до `/api/tv/status` має401. POST потребує чинних cookie, CSRF та Origin.
+5. Вийміть USB: перевірка/команда дасть недоступність, але health/input/auth
+   залишаються працездатними. Перепідключіть і виконайте recreate нижче.
+6. Повторіть основні acceptance кроки1–10 для uinput/mobile UI та stats/OOM.
+   Не запускайте реальні input/ІЧ команди в автоматичних тестах.
+
+### Перепідключення та робота без ESP32
+
+Docker фіксує device mapping і major/minor під час створення контейнера.
+Після unplug API закриває несправний descriptor. By-id знову вказуватиме на
+потрібний ESP32, але старий container node/cgroup mapping може лишитися неактуальним.
+Після replug або зміни tty/GID використовуйте **force-recreate**, restart недостатньо:
+
+```bash
+test -c "$IR_BY_ID"
+stat -Lc '%g %a %t:%T' -- "$IR_BY_ID"
+docker compose -f compose.yaml -f compose.usb-ir.yaml config --quiet
+docker compose -f compose.yaml -f compose.usb-ir.yaml up -d --no-deps --no-build --force-recreate home-remote
+docker compose -f compose.yaml -f compose.usb-ir.yaml exec -T home-remote python -m home_remote healthcheck
+```
+
+Повторіть перевірку фактичного GID і відкрийте «Перевірити доступність» в UI.
+Новий процес не відтворює жодної старої команди. Показаний статус не є постійним
+моніторингом; unplug відображається після наступної перевірки/команди.
+
+Compose/Engine не вміє зробити відсутній `devices` source опціональним: створення
+або запуск контейнера з USB override може не відбутися без ESP32, зокрема після
+reboot. Це межа Docker до запуску Python. Для роботи без передавача застосуйте
+наведений вище **базовий** `compose.yaml up ... --force-recreate`; `/data` зберігається.
+Уже запущений Python із відсутнім tty стартує й лишає readiness незалежним від USB.
+
+<a id="rollback-v020"></a>
+
+### Rollback до v0.1.0 без відновлення SQLite
+
+За відсутності інших локальних змін і за наявності збереженого образу:
+
+```bash
+docker compose -f compose.yaml stop home-remote
+git switch codex/v0.1.0
+git rev-parse HEAD
+docker image tag home-remote:rollback-before-v0.2.0 home-remote:0.1.0
+docker compose -f compose.yaml config --quiet
+docker compose -f compose.yaml up -d --no-deps --no-build --force-recreate home-remote
+docker compose -f compose.yaml exec -T home-remote python -m home_remote healthcheck
+```
+
+Очікуваний commit старої гілки — `11f033b`; звірте перед запуском. USB override
+при rollback не використовується. Додані USB env рядки можна залишити: старий
+Compose їх ігнорує. Не копіюйте стару `.env` поверх чинної без порівняння й не
+відновлюйте стару SQLite без потреби — це повернуло б відкликані сесії й settings.
+`down -v`, prune, видалення volume або новий admin-create не потрібні.
 
 Видалення лише контейнера/мережі, зі збереженням авторизації:
 `docker compose down`. Повне свідоме скидання **всіх** сесій/пароля/settings цього

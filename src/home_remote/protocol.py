@@ -37,6 +37,12 @@ class Pair(Name):
     pin: str = Field(pattern=r"^[0-9]{8}$", max_length=8)
 
 
+class TvCommand(Strict):
+    command: Literal[
+        "power_on", "power_off", "power_toggle", "volume_up", "volume_down"
+    ]
+
+
 class Envelope(Strict):
     v: Literal[1]
     epoch: str = Field(min_length=16, max_length=64)

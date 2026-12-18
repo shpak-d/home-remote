@@ -1,5 +1,42 @@
 # Фактичні результати та невиконані перевірки
 
+## v0.2.0 — локальна перевірка 2026-12-18
+
+База: `codex/v0.1.0`, commit `11f033b`; реалізація в `codex/v0.2.0`.
+Перед змінами прочитано SECURITY.md, ARCHITECTURE.md, код і deployment contracts;
+AGENTS.md у репозиторії та батьківських каталогах не знайдено.
+Середовище: Windows, Python3.12.16, Node та встановлений Chrome/Chromium.
+Docker CLI/Engine і Linux/WSL у цьому середовищі недоступні.
+
+| Перевірка | Фактичний результат |
+|---|---|
+| `PYTHONPATH=src python -m unittest discover -s tests -q` | **111 tests: 110 passed, 1 skipped**, 46.564 s; штатний skip реального Linux SIGKILL |
+| Нові USB тести | **18 passed**: allowlist і точні bytes/ACK; disabled/missing/permissions/busy; cancellation/concurrency; no Toggle retry; LF/CRLF, malformed/oversized ACK, EOF, deadline та termios.error; mocked tty flags/exclusive mode; replacement/HUP; API auth/CSRF/Origin/Host/strict JSON/rate limit; input/health/auth під час blocked IR |
+| Чинні регресії | Повний набір, включно з PoC, input ownership/cleanup, auth/PIN contention, SQLite та firewall models, пройшов у складі111 |
+| `node --test tests/frontend/*.test.js` | **17/17 passed**:11чинних +6USB UI, включно з error/timeout, concurrency, unavailable, auth expiry, no replay та невідомим станом ТВ |
+| `PYTHONPATH=src python tools/browser_test.py` | **Passed**: admin/cookie/WS, touch/keyboard/media, USB status/four commands/removal/recovery через mock, settings persistence, PIN,2клієнти, live revocation, local-only requests, no page errors/overflow |
+| UI | 390×844, 1024×768, 844×390; `test-artifacts/television-mobile.png` оглянуто: чотири кнопки, додатковий Toggle, статус/ACK,5розділів навігації |
+| Ruff | `ruff check` і `ruff format --check` для `src/home_remote`, чинних service/review/firewall/deployment тестів, нового USB тесту та `tools` — passed,20Python files |
+| Compilation / Git | `compileall -q src tests tools`, `git diff --check` і `tools/check_repository.py` — passed; початковий PoC і38його тестів незмінні; секретні patterns/artifacts не знайдені |
+| Залежності | Нових runtime/dev пакетів немає, hash lock-файли незмінні; USB використовує Linux stdlib |
+| Compose | Base/USB YAML і static security contracts passed. Довгий devices синтаксис звірено зі schema/parser Compose; **Docker config/build/runtime тут не виконано** |
+
+Усі нові USB/OS calls замокані; браузер використовує тільки injected fake USB
+і dry-run uinput. Автотести не передавали реальних ІЧ або input команд.
+Чинна `.env`, робоча SQLite та settings не змінювалися. Firmware не змінювалася.
+Початковий lint усього репозиторію також показав старі style issues у збереженому
+PoC/його тестах; вони не виправлялися в цій версії. Чинні Starlette HTTPX і Uvicorn
+websockets deprecation warnings лишилися без оновлення зафіксованих залежностей.
+
+Не виконано: фактичний `dialout`/tty GID і group mapping на HP, Docker merged
+config/build, native Linux kernel tty, replug/recreate/reboot, фізичний Samsung,
+реальні iOS/Android та production cgroup256MB. Перевірені користувачем UART
+команди й ACK — вихідні дані завдання, не результати фізичних тестів агента.
+Ручні update/acceptance/rollback — [DEPLOYMENT.md](DEPLOYMENT.md#usb-ir-v020).
+ACK не доводить стан ТВ; timeout має невідомий результат. USB override із відсутнім
+пристроєм може блокувати створення контейнера в Docker; базовий Compose цього
+пристрою не потребує. Серверне розгортання та push агент не виконував.
+
 ## Надано адміністратором цільового сервера
 
 Джерело: технічне завдання до v0.1.0; ці дії **не виконував агент у поточному

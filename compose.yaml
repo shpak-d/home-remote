@@ -3,7 +3,7 @@ services:
   home-remote:
     build:
       context: .
-    image: home-remote:0.1.0
+    image: home-remote:0.2.0
     container_name: home-remote
     user: "10001:10001"
     restart: unless-stopped

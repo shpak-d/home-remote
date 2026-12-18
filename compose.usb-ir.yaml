@@ -1,0 +1,13 @@
+# Opt in only with the ESP32 connected. Base Compose needs no USB IR hardware.
+services:
+  home-remote:
+    group_add:
+      - "${HOME_REMOTE_USB_IR_GID:?set the actual host dialout/device GID}"
+    devices:
+      # Long syntax preserves colons in the ESP32 by-id filename.
+      - source: "${HOME_REMOTE_USB_IR_HOST_DEVICE:-/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_9C:CC:01:7B:7C:E8-if00}"
+        target: "${HOME_REMOTE_USB_IR_DEVICE:-/dev/home-remote-ir}"
+        permissions: rw
+    environment:
+      HOME_REMOTE_USB_IR_ENABLED: "1"
+      HOME_REMOTE_USB_IR_DEVICE: "${HOME_REMOTE_USB_IR_DEVICE:-/dev/home-remote-ir}"

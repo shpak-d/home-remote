@@ -2,25 +2,34 @@ import {Transport} from './transport.js';
 import {Input,defaults} from './input.js';
 import {Gestures,bindPad} from './gestures.js';
 import {rows,modifiers,layoutChords,shiftLabels} from './keyboard.js';
+import {TvRemote} from './tv.js';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let session=null, csrf='', pinTimer=null, noticeTimer;
 const toast=message=>{ $('#toast').textContent=message; $('#toast').hidden=false; clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>$('#toast').hidden=true,3500); };
-async function api(path,method='GET',data) {
-  const response=await fetch(path,{method,credentials:'same-origin',headers:{'Content-Type':'application/json',...(csrf?{'X-CSRF-Token':csrf}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});
-  if(!response.ok) {const error=new Error('request'); error.status=response.status; throw error;}
+async function api(path,method='GET',data,signal) {
+  const response=await fetch(path,{method,signal,credentials:'same-origin',headers:{'Content-Type':'application/json',...(csrf?{'X-CSRF-Token':csrf}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});
+  if(!response.ok) {const error=new Error('request'); error.status=response.status;try{error.code=(await response.json()).error;}catch{}throw error;}
   return response.json();
 }
 const transport=new Transport(api), input=new Input(transport), gestures=new Gestures(input);
+const tv=new TvRemote(api,view=>{
+  $('#tv-status').textContent=view.status;$('#tv-result').textContent=view.result;
+  $$('[data-tv-command]').forEach(button=>button.disabled=view.disabled);
+  $('#tv-refresh').disabled=view.refreshDisabled;
+},()=>{transport.stop();transport.status('auth');});
+$$('[data-tv-command]').forEach(button=>button.addEventListener('click',()=>tv.send(button.dataset.tvCommand)));
+$('#tv-refresh').addEventListener('click',()=>tv.refresh());
 bindPad($('#pad'),gestures);
 function reset(send=true){gestures.reset();input.reset(send);$$('.latched,.pressed').forEach(b=>b.classList.remove('latched','pressed'));}
 transport.addEventListener('status',({detail:status})=>{
   $('#status').className=`status ${status}`;
   $('#status span').textContent={connected:'Підключено',reconnecting:'Перепідключення',offline:"Немає зв’язку",error:'Помилка сервера',auth:'Потрібен вхід'}[status];
   if(status!=='connected')reset(false);
-  if(status==='auth'){$('#login').hidden=false;$('#remote').hidden=true;}
+  if(status==='auth'){tv.setActive(false);$('#login').hidden=false;$('#remote').hidden=true;}
 });
 transport.addEventListener('session',({detail:data})=>{
   session=data;csrf=data.csrf;input.settings=data.settings;
+  tv.setActive(true);if(!$('#television').hidden)tv.refresh();
   $('#login').hidden=true;$('#remote').hidden=false;
   window.scrollTo(0,0);
   $('#admin-controls').hidden=data.role!=='admin';$('#device-name').value=data.name;
@@ -37,6 +46,7 @@ for(const [id,path] of [['pair-form','/api/pair'],['admin-form','/api/login']]) 
 $$('[data-tab]').forEach(button=>button.addEventListener('click',()=>{
   reset();$$('.panel').forEach(p=>p.hidden=p.id!==button.dataset.tab);
   $$('[data-tab]').forEach(b=>b.classList.toggle('selected',b===button));
+  if(button.dataset.tab==='television')tv.refresh();
   window.scrollTo(0,0);
 }));
 function bindHold(button,type,value){
@@ -90,7 +100,7 @@ $('#new-pin').addEventListener('click',async()=>{try{const data=await api('/api/
 $('.brand').addEventListener('click',()=>reset());
 $$('.release').forEach(b=>b.addEventListener('click',()=>{reset();toast('Клавіші цього з’єднання відпущено');}));
 $('#logout').addEventListener('click',async()=>{reset();try{await api('/api/logout','POST',{});transport.stop();location.reload();}catch{toast('Не вдалося завершити сесію');}});
-function suspend(){reset();transport.stop();$('#pin-output').textContent='';}
+function suspend(){reset();tv.setActive(false);transport.stop();$('#pin-output').textContent='';}
 window.addEventListener('pagehide',suspend);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();else transport.start();});
 window.addEventListener('pageshow',e=>{if(e.persisted)transport.start();});

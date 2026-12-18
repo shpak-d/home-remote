@@ -11,20 +11,23 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
+from . import __version__
 from .config import Config
 from .guard import Bucket, Guard
-from .protocol import COMMAND, Login, Name, Pair, Settings, Strict, decode
+from .protocol import COMMAND, Login, Name, Pair, Settings, Strict, TvCommand, decode
 from .storage import Store, check_csrf, csrf
+from .usb_ir import IrError, UsbIr
 from .writer import InputWriter
 
 COOKIE = "hr_session"
 STATIC = Path(__file__).parent / "static"
 
 
-def create_app(config=None, store=None, writer=None):
+def create_app(config=None, store=None, writer=None, usb_ir=None):
     config = config or Config.from_env()
     store = store or Store(config.database)
     writer = writer or InputWriter(config)
+    usb_ir = usb_ir or UsbIr(config)
     connections = {}
     http_limits = {}
     auth_executor = ThreadPoolExecutor(
@@ -68,6 +71,7 @@ def create_app(config=None, store=None, writer=None):
             writer.disconnect(key)
             await entry["ws"].close(code=1001)
         await asyncio.to_thread(writer.close)
+        await usb_ir.close()
         await asyncio.to_thread(auth_executor.shutdown, True)
         store.close()
 
@@ -87,6 +91,7 @@ def create_app(config=None, store=None, writer=None):
     app.add_middleware(Guard, config=config)
     app.state.store, app.state.writer = store, writer
     app.state.connections = connections
+    app.state.usb_ir = usb_ir
 
     def authenticated(request, admin=False, write=False):
         token = request.cookies.get(COOKIE, "")
@@ -127,7 +132,7 @@ def create_app(config=None, store=None, writer=None):
 
     @app.get("/health/live")
     async def live():
-        return {"live": True, "version": "0.1.0"}
+        return {"live": True, "version": __version__}
 
     @app.get("/health/ready")
     async def ready():
@@ -185,6 +190,23 @@ def create_app(config=None, store=None, writer=None):
         row, _ = authenticated(request, write=True)
         data = await body(request, Settings)
         return store.settings(row["id"], settings=data)
+
+    @app.get("/api/tv/status")
+    async def tv_status(request: Request):
+        authenticated(request)
+        return await usb_ir.status()
+
+    @app.post("/api/tv/command")
+    async def tv_command(request: Request):
+        authenticated(request, write=True)
+        data = await body(request, TvCommand)
+        try:
+            return await usb_ir.run(data.command)
+        except IrError as exc:
+            return JSONResponse(
+                {"error": exc.code, "transmitted": None, "tv_state": "unknown"},
+                status_code=exc.status,
+            )
 
     @app.put("/api/name")
     async def name(request: Request):
